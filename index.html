@@ -1,0 +1,235 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3D Friction and Force Simulator</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;padding:18px;
+ background:#101827;color:#f1f5f9;
+ font-family:Arial,sans-serif;
+}
+h1{text-align:center;color:#60a5fa;font-size:25px}
+.sub{text-align:center;color:#a5b4fc}
+.panel{
+ background:#1e293b;padding:16px;
+ border-radius:14px;margin:15px 0;
+}
+label{display:block;margin:15px 0 7px}
+input[type=range]{width:100%;accent-color:#38bdf8}
+.value{color:#38bdf8;font-weight:bold}
+button{
+ background:#2563eb;color:white;border:0;
+ padding:12px 18px;border-radius:9px;
+ font-size:15px;margin:5px;cursor:pointer
+}
+canvas{
+ width:100%;height:300px;
+ background:linear-gradient(#172b46,#0b1423);
+ border-radius:12px;display:block;
+}
+.results{
+ display:grid;grid-template-columns:1fr 1fr;gap:10px
+}
+.result{
+ background:#334155;padding:12px;border-radius:10px;
+ text-align:center
+}
+.result b{display:block;color:#7dd3fc;font-size:20px;margin-top:7px}
+.small{font-size:13px;color:#cbd5e1;line-height:1.6}
+</style>
+</head>
+<body>
+
+<h1>⚙️ 3D Friction & Force Simulator</h1>
+<p class="sub">Engineering Mechanics Virtual Laboratory</p>
+
+<div class="panel">
+<h3>Simulation Parameters</h3>
+
+<label>Mass: <span id="massV" class="value">10 kg</span></label>
+<input id="mass" type="range" min="1" max="50" value="10">
+
+<label>Applied Force: <span id="forceV" class="value">30 N</span></label>
+<input id="force" type="range" min="0" max="200" value="30">
+
+<label>Coefficient of Static Friction: <span id="muSV" class="value">0.50</span></label>
+<input id="muS" type="range" min="0.1" max="1" step="0.05" value="0.5">
+
+<label>Coefficient of Kinetic Friction: <span id="muKV" class="value">0.30</span></label>
+<input id="muK" type="range" min="0.05" max="0.9" step="0.05" value="0.3">
+
+<label>Gravity: <span id="gV" class="value">9.81 m/s²</span></label>
+<input id="g" type="range" min="1" max="20" step="0.01" value="9.81">
+</div>
+
+<div class="panel">
+<h3>3D Visualisation</h3>
+<canvas id="scene" width="700" height="350"></canvas>
+<p class="small">Blue: Applied force | Red: Friction | Green: Normal reaction | Yellow: Weight</p>
+<div style="text-align:center">
+<button onclick="startSim()">▶ Start</button>
+<button onclick="pauseSim()">⏸ Pause</button>
+<button onclick="resetSim()">↺ Reset</button>
+</div>
+</div>
+
+<div class="panel">
+<h3>Live Calculations</h3>
+<div class="results">
+<div class="result">Normal Reaction<b id="normal">98.1 N</b></div>
+<div class="result">Maximum Static Friction<b id="maxF">49.05 N</b></div>
+<div class="result">Friction Force<b id="friction">30 N</b></div>
+<div class="result">Acceleration<b id="accel">0 m/s²</b></div>
+<div class="result">Velocity<b id="velocity">0 m/s</b></div>
+<div class="result">Motion Status<b id="status">At Rest</b></div>
+</div>
+</div>
+
+<div class="panel">
+<h3>Engineering Theory</h3>
+<p class="small">
+1. Normal Reaction: N = m × g<br>
+2. Limiting Friction: Fmax = μs × N<br>
+3. Kinetic Friction: Fk = μk × N<br>
+4. Newton's Second Law: Fnet = m × a<br>
+5. Acceleration: a = Fnet / m<br><br>
+Static friction prevents motion until the applied force exceeds its maximum value. Once the block starts sliding, kinetic friction acts opposite to its motion.
+</p>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const canvas=$("scene");
+const ctx=canvas.getContext("2d");
+
+let velocity=0,position=0,running=false,last=0;
+
+function parameters(){
+ const m=+$("mass").value;
+ const F=+$("force").value;
+ const ms=+$("muS").value;
+ const mk=+$("muK").value;
+ const g=+$("g").value;
+ const N=m*g;
+ const max=ms*N;
+ const moving=velocity>0.001;
+ const friction=moving?mk*N:Math.min(F,max);
+ const net=moving?F-friction:Math.max(0,F-max);
+ return {m,F,ms,mk,g,N,max,friction,a:net/m,moving};
+}
+
+function update(){
+ const p=parameters();
+ $("massV").textContent=p.m+" kg";
+ $("forceV").textContent=p.F+" N";
+ $("muSV").textContent=p.ms.toFixed(2);
+ $("muKV").textContent=p.mk.toFixed(2);
+ $("gV").textContent=p.g.toFixed(2)+" m/s²";
+ $("normal").textContent=p.N.toFixed(2)+" N";
+ $("maxF").textContent=p.max.toFixed(2)+" N";
+ $("friction").textContent=p.friction.toFixed(2)+" N";
+ $("accel").textContent=(p.moving?p.a:0).toFixed(2)+" m/s²";
+ $("velocity").textContent=velocity.toFixed(2)+" m/s";
+ $("status").textContent=p.moving?"Sliding":p.F>p.max?"Ready to move":"At Rest";
+ draw(p);
+}
+
+function arrow(x1,y1,x2,y2,color,label){
+ ctx.strokeStyle=color;ctx.fillStyle=color;
+ ctx.lineWidth=4;
+ ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+ let a=Math.atan2(y2-y1,x2-x1);
+ ctx.beginPath();ctx.moveTo(x2,y2);
+ ctx.lineTo(x2-12*Math.cos(a-.45),y2-12*Math.sin(a-.45));
+ ctx.lineTo(x2-12*Math.cos(a+.45),y2-12*Math.sin(a+.45));
+ ctx.closePath();ctx.fill();
+ ctx.font="bold 15px Arial";
+ ctx.fillText(label,x2+5,y2-8);
+}
+
+function draw(p){
+ const w=canvas.width,h=canvas.height;
+ ctx.clearRect(0,0,w,h);
+ ctx.fillStyle="#334155";
+ ctx.beginPath();
+ ctx.moveTo(60,220);ctx.lineTo(600,220);
+ ctx.lineTo(680,285);ctx.lineTo(140,285);
+ ctx.closePath();ctx.fill();
+
+ ctx.strokeStyle="#64748b";ctx.lineWidth=2;
+ for(let i=0;i<10;i++){
+  let x=80+i*55;
+  ctx.beginPath();ctx.moveTo(x,220);ctx.lineTo(x+80,285);ctx.stroke();
+ }
+ for(let i=0;i<4;i++){
+  let y=235+i*15;
+  ctx.beginPath();ctx.moveTo(78,y);ctx.lineTo(618,y);ctx.stroke();
+ }
+
+ const bx=260+position*3,by=155;
+ ctx.fillStyle="#2563eb";
+ ctx.fillRect(bx,by,115,65);
+ ctx.fillStyle="#1d4ed8";
+ ctx.beginPath();ctx.moveTo(bx,by);
+ ctx.lineTo(bx+28,by-22);
+ ctx.lineTo(bx+143,by-22);
+ ctx.lineTo(bx+115,by);ctx.closePath();ctx.fill();
+ ctx.fillStyle="#1e40af";
+ ctx.beginPath();ctx.moveTo(bx+115,by);
+ ctx.lineTo(bx+143,by-22);
+ ctx.lineTo(bx+143,by+43);
+ ctx.lineTo(bx+115,by+65);ctx.closePath();ctx.fill();
+
+ ctx.fillStyle="white";ctx.font="bold 16px Arial";
+ ctx.fillText(p.m+" kg",bx+30,by+38);
+
+ arrow(bx+115,by+30,bx+200,by+30,"#38bdf8","Applied");
+ if(p.friction>0)arrow(bx,by+30,bx-65,by+30,"#ef4444","Friction");
+ arrow(bx+55,by,bx+55,by-85,"#4ade80","N");
+ arrow(bx+55,by+65,bx+55,by+140,"#facc15","W");
+
+ ctx.fillStyle="#cbd5e1";ctx.font="14px Arial";
+ ctx.fillText("Rough horizontal surface",60,315);
+}
+
+function startSim(){
+ if(running)return;
+ running=true;last=0;
+ requestAnimationFrame(loop);
+}
+function pauseSim(){running=false}
+
+function loop(t){
+ if(!running)return;
+ if(!last)last=t;
+ let dt=Math.min((t-last)/1000,0.04);
+ last=t;
+ let p=parameters();
+
+ if(velocity>0.001){
+  velocity=Math.max(0,velocity+p.a*dt);
+  if(velocity===0)position=0;
+ }else if(p.F>p.max){
+  velocity=(p.F-p.max)/p.m*dt;
+ }
+ position+=velocity*dt;
+ update();
+ requestAnimationFrame(loop);
+}
+
+function resetSim(){
+ running=false;velocity=0;position=0;last=0;
+ update();
+}
+
+["mass","force","muS","muK","g"].forEach(id=>{
+ $(id).addEventListener("input",update);
+});
+update();
+</script>
+</body>
+</html>
